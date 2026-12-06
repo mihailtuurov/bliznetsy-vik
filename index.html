@@ -65,11 +65,11 @@
     </div>
   </div>
   <script>
-    document.addEventListener("DOMContentLoaded", function () {
+    (function () {
       if (window.Telegram && window.Telegram.WebApp) {
         try { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); } catch (e) {}
       }
-      var DEFAULT_PROXY = "https://workers.dev";
+      var DEFAULT_PROXY = "https://vic-voice-proxy.mihailtuurov.workers.dev";
       var currentChar = localStorage.getItem("vik_char") || "viki";
       var chatHistory = [];
       var mediaRecorder = null;
@@ -156,3 +156,115 @@
         var proxy = getProxy();
         var voice = currentChar === "viki" ? "ru-RU-SvetlanaNeural" : "ru-RU-DmitryNeural";
         btn.textContent = "⏳ Загрузка голоса...";
+        errBox.textContent = "";
+        try {
+          var controller = new AbortController();
+          var tid = setTimeout(function () { controller.abort(); }, 35000);
+          var res = await fetch(proxy + "/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: text, voice: voice }),
+            signal: controller.signal
+          });
+          clearTimeout(tid);
+          if (!res.ok) throw new Error("Сервер звука (" + res.status + ")");
+          var blob = new Blob([await res.arrayBuffer()], { type: "audio/mpeg" });
+          var url = URL.createObjectURL(blob);
+          globalAudio.src = url;
+          await globalAudio.play();
+          btn.textContent = "🔊 Слушать ещё раз";
+        } catch (e) {
+          btn.textContent = "🔊 Слушать";
+          if (!isAuto) errBox.textContent = "Звук: " + e.message;
+        }
+      }
+
+      async function sendText(customText) {
+        unlockAudio();
+        var raw = typeof customText === "string" ? customText : msgInput.value;
+        var text = raw.trim();
+        if (!text) return;
+        msgInput.value = "";
+        addMessage("user", text, true);
+        chatHistory.push({ role: "user", content: text });
+        if (chatHistory.length > 10) chatHistory = chatHistory.slice(-10);
+        statusBox.textContent = currentChar === "viki" ? "Виктория печатает..." : "Виктор печатает...";
+        var proxy = getProxy();
+        try {
+          var controller = new AbortController();
+          var tid = setTimeout(function () { controller.abort(); }, 45000);
+          var res = await fetch(proxy + "/openai/v1/chat/completions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: "llama-3.3-70b-versatile",
+              messages: [{ role: "system", content: getSystemPrompt() }].concat(chatHistory),
+              temperature: 0.8
+            }),
+            signal: controller.signal
+          });
+          clearTimeout(tid);
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          var data = await res.json();
+          var reply = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content ? data.choices[0].message.content : "").trim() || "Слушай, связь чуть подвисла, повтори ещё раз?";
+          chatHistory.push({ role: "assistant", content: reply });
+          addMessage("bot", reply, false);
+        } catch (e) {
+          addMessage("bot", "Ошибка связи (" + proxy + "): " + e.message + ". Проверь адрес шлюза или соединение.", true);
+        } finally {
+          statusBox.textContent = "";
+        }
+      }
+
+      async function toggleMic() {
+        unlockAudio();
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          clearTimeout(recTimer);
+          mediaRecorder.stop();
+          micBtn.classList.remove("recording");
+          statusBox.textContent = "Распознаю голос...";
+          return;
+        }
+        try {
+          var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          audioChunks = [];
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.ondataavailable = function (e) { if (e.data.size > 0) audioChunks.push(e.data); };
+          mediaRecorder.onstop = async function () {
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            var blob = new Blob(audioChunks, { type: "audio/webm" });
+            if (blob.size < 100) { statusBox.textContent = ""; return; }
+            var formData = new FormData();
+            formData.append("file", blob, "voice.webm");
+            formData.append("model", "whisper-large-v3-turbo");
+            formData.append("language", "ru");
+            var proxy = getProxy();
+            try {
+              var controller = new AbortController();
+              var tid = setTimeout(function () { controller.abort(); }, 45000);
+              var res = await fetch(proxy + "/openai/v1/audio/transcriptions", {
+                method: "POST",
+                body: formData,
+                signal: controller.signal
+              });
+              clearTimeout(tid);
+              if (!res.ok) throw new Error("Ошибка микрофона " + res.status);
+              var data = await res.json();
+              statusBox.textContent = "";
+              if (data.text) sendText(data.text);
+            } catch (err) {
+              statusBox.textContent = "Ошибка микрофона: " + err.message;
+            }
+          };
+          mediaRecorder.start();
+          micBtn.classList.add("recording");
+          statusBox.textContent = "🎙️ Говорите (нажмите микрофон снова для отправки)...";
+          recTimer = setTimeout(function () {
+            if (mediaRecorder && mediaRecorder.state === "recording") toggleMic();
+          }, 15000);
+        } catch (e) {
+          statusBox.textContent = "Нет доступа к микрофону: " + e.message;
+        }
+      }
+
+      btnViki.addEventListener("click", function () { setChar("viki", true); });
