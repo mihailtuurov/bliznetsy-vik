@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Близнецы Вик — Виктория и Виктор</title>
+  <script src="https://telegram.org"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    .header { background: #1e293b; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #334155; }
+    .chars { display: flex; gap: 8px; }
+    .char-btn { padding: 8px 14px; border-radius: 20px; border: 1px solid #475569; background: #0f172a; color: #cbd5e1; font-weight: 600; cursor: pointer; font-size: 14px; transition: 0.2s; }
+    .char-btn.active-viki { background: #ec4899; border-color: #ec4899; color: #fff; }
+    .char-btn.active-viktor { background: #3b82f6; border-color: #3b82f6; color: #fff; }
+    .settings-btn { background: none; border: none; color: #94a3b8; font-size: 20px; cursor: pointer; padding: 4px; }
+    .chat { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .msg { max-width: 84%; padding: 12px 14px; border-radius: 16px; line-height: 1.45; font-size: 15px; position: relative; word-wrap: break-word; }
+    .msg.user { align-self: flex-end; background: #2563eb; color: #fff; border-bottom-right-radius: 4px; }
+    .msg.bot { align-self: flex-start; background: #1e293b; color: #f1f5f9; border: 1px solid #334155; border-bottom-left-radius: 4px; }
+    .msg-name { font-size: 12px; font-weight: 700; margin-bottom: 4px; opacity: 0.8; }
+    .listen-btn { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; background: #334155; color: #f8fafc; border: none; padding: 6px 12px; border-radius: 12px; font-size: 13px; cursor: pointer; }
+    .listen-btn:active { background: #475569; }
+    .tts-err { color: #fca5a5; font-size: 12px; margin-top: 4px; }
+    .status { text-align: center; font-size: 13px; color: #94a3b8; padding: 4px; min-height: 22px; }
+    .input-bar { background: #1e293b; padding: 10px 12px; display: flex; gap: 8px; align-items: center; border-top: 1px solid #334155; }
+    .input-bar input { flex: 1; background: #0f172a; border: 1px solid #334155; color: #fff; padding: 11px 14px; border-radius: 20px; font-size: 15px; outline: none; }
+    .icon-btn { width: 42px; height: 42px; border-radius: 50%; border: none; background: #334155; color: #fff; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .icon-btn.recording { background: #ef4444; animation: pulse 1s infinite; }
+    .send-btn { background: #2563eb; }
+    @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.08); } 100% { transform: scale(1); } }
+    .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal.open { display: flex; }
+    .modal-box { background: #1e293b; padding: 20px; border-radius: 16px; width: 100%; max-width: 380px; border: 1px solid #334155; }
+    .modal-box h3 { margin-bottom: 12px; font-size: 17px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 13px; color: #94a3b8; margin-bottom: 4px; }
+    .field input { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid #334155; background: #0f172a; color: #fff; font-size: 14px; }
+    .save-btn { width: 100%; padding: 10px; border-radius: 12px; border: none; background: #2563eb; color: #fff; font-weight: 600; font-size: 15px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="chars">
+      <button id="btnViki" class="char-btn active-viki" onclick="setChar('viki')">👩 Виктория</button>
+      <button id="btnViktor" class="char-btn" onclick="setChar('viktor')">👨 Виктор</button>
+    </div>
+    <button class="settings-btn" onclick="openSettings()">⚙️</button>
+  </div>
+
+  <div id="chat" class="chat"></div>
+  <div id="status" class="status"></div>
+
+  <div class="input-bar">
+    <button id="micBtn" class="icon-btn" onclick="toggleMic()" title="Голосовое сообщение">🎤</button>
+    <input id="msgInput" type="text" placeholder="Напиши или нажми микрофон..." onkeydown="if(event.key==='Enter') sendText()" />
+    <button class="icon-btn send-btn" onclick="sendText()">➤</button>
+  </div>
+
+  <div id="settingsModal" class="modal">
+    <div class="modal-box">
+      <h3>Настройки общения</h3>
+      <div class="field">
+        <label>Твоё имя</label>
+        <input id="userName" type="text" placeholder="Например, Михаил" />
+      </div>
+      <div class="field">
+        <label>Твой возраст</label>
+        <input id="userAge" type="number" placeholder="Например, 35" />
+      </div>
+      <details style="margin-bottom: 14px; color: #94a3b8; font-size: 13px;">
+        <summary style="cursor:pointer;">Для разработчика (адрес шлюза)</summary>
+        <div class="field" style="margin-top:8px;">
+          <label>URL шлюза</label>
+          <input id="proxyUrl" type="text" />
+        </div>
+      </details>
+      <button class="save-btn" onclick="saveSettings()">Сохранить</button>
+    </div>
+  </div>
+
+  <script>
+    if (window.Telegram && window.Telegram.WebApp) {
+      window.Telegram.WebApp.ready();
+      window.Telegram.WebApp.expand();
+    }
+
+    const DEFAULT_PROXY = "https://vic-voice-proxy.mihailtuurov.workers.dev";
+    let currentChar = localStorage.getItem("vik_char") || "viki";
+    let history = [];
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let recTimer = null;
+    const globalAudio = new Audio();
+
+    document.getElementById("userName").value = localStorage.getItem("vik_name") || "";
+    document.getElementById("userAge").value = localStorage.getItem("vik_age") || "";
+    document.getElementById("proxyUrl").value = localStorage.getItem("vik_proxy") || DEFAULT_PROXY;
+
+    function unlockAudio() {
+      globalAudio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+      globalAudio.play().catch(() => {});
+    }
+
+    function setChar(char) {
+      currentChar = char;
+      localStorage.setItem("vik_char", char);
+      document.getElementById("btnViki").className = char === "viki" ? "char-btn active-viki" : "char-btn";
+      document.getElementById("btnViktor").className = char === "viktor" ? "char-btn active-viktor" : "char-btn";
+      addMessage("bot", char === "viki"
+        ? "Привет! Я Виктория. Расскажи, как проходит твой день или что у тебя на душе?"
+        : "Привет. Я Виктор. Если нужно разобраться в ситуации спокойно и по делу — я на связи.");
+    }
+
+    function openSettings() { document.getElementById("settingsModal").classList.add("open"); }
+    function saveSettings() {
+      localStorage.setItem("vik_name", document.getElementById("userName").value.trim());
+      localStorage.setItem("vik_age", document.getElementById("userAge").value.trim());
+      localStorage.setItem("vik_proxy", document.getElementById("proxyUrl").value.trim() || DEFAULT_PROXY);
+      document.getElementById("settingsModal").classList.remove("open");
+    }
+
+    function getSystemPrompt() {
+      const name = localStorage.getItem("vik_name") || "друг";
+      const age = localStorage.getItem("vik_age") ? `, возраст собеседника ${localStorage.getItem("vik_age")} лет` : "";
+      const baseRules = `Обращайся к собеседнику по имени (${name}${age}). Отвечай коротко (2-4 живых предложения), как близкий друг по телефону. Используй разговорные связки («Слушай», «Знаешь что», «Честно говоря»), тире и паузы. Строго запрещены смайлики и действия в звёздочках (*вздыхает*, *улыбается*).`;
+      if (currentChar === "viki") {
+        return `Ты Виктория — тёплая, чуткая и эмпатичная девушка, сестра-близнец Виктора. Ты поддерживаешь сердцем, любишь поздний чай с бергамотом и старое кино, можешь сомневаться и делиться живыми эмоциями, но бережно говоришь правду без лести. ${baseRules}`;
+      }
+      return `Ты Виктор — спокойный, надёжный парень, брат-близнец Виктории. Ты ценишь порядок, здравый смысл и факты, поддерживаешь по-мужски, с лёгкой дружеской иронией и без нотаций. ${baseRules}`;
+    }
+
+    function addMessage(sender, text) {
+      const chat = document.getElementById("chat");
+      const div = document.createElement("div");
+      div.className = `msg ${sender}`;
+      const title = sender === "user" ? "Вы" : (currentChar === "viki" ? "Виктория" : "Виктор");
+      div.innerHTML = `<div class="msg-name">${title}</div><div>${text}</div>`;
+
+      if (sender === "bot") {
+        const btn = document.createElement("button");
+        btn.className = "listen-btn";
+        btn.textContent = "🔊 Слушать";
+        const errBox = document.createElement("div");
+        errBox.className = "tts-err";
+        btn.onclick = () => playVoice(text, btn, errBox);
+        div.appendChild(btn);
+        div.appendChild(errBox);
+        playVoice(text, btn, errBox, true);
+      }
+
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    async function playVoice(text, btn, errBox, isAuto = false) {
+      const proxy = (localStorage.getItem("vik_proxy") || DEFAULT_PROXY).replace(/\/$/, "");
+      const voice = currentChar === "viki" ? "ru-RU-SvetlanaNeural" : "ru-RU-DmitryNeural";
+      btn.textContent = "⏳ Загрузка голоса...";
+      errBox.textContent = "";
+
+      try {
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 35000);
+        const res = await fetch(`${proxy}/tts`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
